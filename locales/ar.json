@@ -52,6 +52,9 @@
     "enforcement_on": "التحكم مفعّل",
     "enforcement_off": "التحكم معطّل",
     "mac_unknown": "MAC غير معروف",
+    "new_unknown": "جديد · جهاز غير معروف",
+    "random_mac": "MAC عشوائي — الهوية قد تتغير",
+    "possible_duplicate": "احتمال تكرار نفس الجهاز",
     "name_fallback": "جهاز {n}"
   },
   "usage": {
@@ -60,6 +63,9 @@
     "total": "الإجمالي / الحصة",
     "remaining": "المتبقي",
     "current_speed": "السرعة الحالية:",
+    "speeds": "السرعة (متوسط 5 ثوانٍ):",
+    "month": "هذا الشهر:",
+    "session": "متصل منذ",
     "last_applied": "آخر تطبيق"
   },
   "reason": {
@@ -76,6 +82,7 @@
     "resume": "استئناف القيد",
     "disable_enf": "تعطيل التحكم",
     "enable_enf": "تفعيل التحكم",
+    "mark_known": "تحديد كجهاز معروف",
     "reset": "تصفير الاستخدام"
   },
   "form": {

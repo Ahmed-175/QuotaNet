@@ -52,6 +52,9 @@
     "enforcement_on": "Enforcement on",
     "enforcement_off": "Enforcement off",
     "mac_unknown": "MAC unknown",
+    "new_unknown": "New · unknown device",
+    "random_mac": "Randomized MAC — identity may change",
+    "possible_duplicate": "Possible duplicate identity",
     "name_fallback": "Device {n}"
   },
   "usage": {
@@ -60,6 +63,9 @@
     "total": "Total / Quota",
     "remaining": "Remaining",
     "current_speed": "Observed:",
+    "speeds": "Speed (5s average):",
+    "month": "This month:",
+    "session": "Connected for",
     "last_applied": "last enforced"
   },
   "reason": {
@@ -76,6 +82,7 @@
     "resume": "Resume restriction",
     "disable_enf": "Disable enforcement",
     "enable_enf": "Enable enforcement",
+    "mark_known": "Mark as known",
     "reset": "Reset usage"
   },
   "form": {

@@ -207,6 +207,11 @@ const fmtBytes = n => {
   return v.toFixed(v >= 100 ? 0 : 1) + ' ' + u[i];
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDuration = sec => {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return h > 0 ? `${h}h ${m}m` : (m > 0 ? `${m}m ${s}s` : `${s}s`);
+};
 const clock = iso => {
   if (!iso) return '–';
   const d = new Date(iso);
@@ -314,7 +319,7 @@ function renderDevice(d) {
       <div class="dev-meta">${esc(d.ip)} · ${esc(d.mac || t('device.mac_unknown'))}</div></div>
       ${statusBadge}
     </div>
-    <div class="dev-flags">${restrictionBadge}${exceeded ? badge(t('device.exhausted'), 'blocked') : ''}${badge(d.enforcement_enabled ? t('device.enforcement_on') : t('device.enforcement_off'), d.enforcement_enabled ? 'ok' : '')}</div>
+    <div class="dev-flags">${restrictionBadge}${exceeded ? badge(t('device.exhausted'), 'blocked') : ''}${badge(d.enforcement_enabled ? t('device.enforcement_on') : t('device.enforcement_off'), d.enforcement_enabled ? 'ok' : '')}${d.is_known === 0 || d.is_known === false ? badge(t('device.new_unknown'), 'unavailable') : ''}${d.randomized_mac ? badge(t('device.random_mac'), '') : ''}${d.possible_duplicate ? badge(t('device.possible_duplicate'), '') : ''}</div>
     <div class="progress ${pctCls}"><i style="width:${pct.toFixed(1)}%"></i></div>
     <div class="usage-grid">
       <div><span>${esc(t('usage.down'))}</span><b>${fmtBytes(d.down_bytes)}</b></div>
@@ -322,8 +327,10 @@ function renderDevice(d) {
       <div><span>${esc(t('usage.total'))}</span><b>${fmtBytes(used)} / ${quota ? fmtBytes(quota) : '∞'}</b></div>
       <div><span>${esc(t('usage.remaining'))}</span><b>${remaining === null ? '∞' : fmtBytes(remaining)}</b></div>
     </div>
-    <div class="rule-line"><span>${esc(reasonText(d))}</span><span>${esc(t('usage.current_speed'))} ${d.observed_kbps || 0} Kbps${d.last_enforcement_at ? ' · ' + esc(t('usage.last_applied')) + ' ' + clock(d.last_enforcement_at) : ''}</span></div>
+    <div class="rule-line"><span>${esc(reasonText(d))}</span><span>${esc(t('usage.speeds'))} ↓ ${d.down_kbps || 0} Kbps · ↑ ${d.up_kbps || 0} Kbps${d.last_enforcement_at ? ' · ' + esc(t('usage.last_applied')) + ' ' + clock(d.last_enforcement_at) : ''}</span></div>
+    <div class="rule-line"><span>${esc(t('usage.month'))} ${fmtBytes(d.month_total_bytes || 0)}</span>${d.connection_duration_seconds != null ? `<span>${esc(t('usage.session'))} ${fmtDuration(d.connection_duration_seconds)}</span>` : ''}</div>
     <div class="actions">
+      ${d.is_known === 0 || d.is_known === false ? `<button class="btn sm primary" onclick="patch(${d.id}, {is_known: true})">${esc(t('actions.mark_known'))}</button>` : ''}
       <button class="btn sm" onclick="toggleEdit(${d.id})">${esc(t('actions.edit'))}</button>
       <button class="btn sm" onclick="togglePause(${d.id}, ${!d.restriction_paused})">${esc(d.restriction_paused ? t('actions.resume') : t('actions.pause'))}</button>
       <button class="btn sm" onclick="toggleEnforcement(${d.id}, ${!d.enforcement_enabled})">${esc(d.enforcement_enabled ? t('actions.disable_enf') : t('actions.enable_enf'))}</button>

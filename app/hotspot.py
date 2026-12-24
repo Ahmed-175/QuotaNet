@@ -186,6 +186,20 @@ def normalize_mac(mac: str) -> str:
     return cleaned.replace(":", "-")
 
 
+def is_randomized_mac(mac: str) -> bool:
+    """True if the MAC's locally-administered bit (0x02 of the first octet) is set.
+
+    Modern phones/laptops use locally-administered (often randomized) MACs per
+    network. Such an address cannot be treated as a stable device identity
+    across connections, so QuotaNet flags it instead of pretending otherwise.
+    """
+    try:
+        first = int(normalize_mac(mac).split("-")[0], 16)
+    except (ValueError, IndexError):
+        return False
+    return bool(first & 0x02)
+
+
 def _is_unicast_mac(mac: str) -> bool:
     try:
         first = int(mac.split("-")[0], 16)

@@ -20,6 +20,17 @@ PORT = 8787
 # A device is considered online if we observed real packet activity within this window.
 ONLINE_WINDOW_SECONDS = 90.0
 
+# A connection session ends after this much traffic inactivity (longer than the
+# display "online" window to avoid connect/disconnect flapping on idle phones).
+SESSION_IDLE_SECONDS = 180.0
+
+# Real-time speeds are the average over the trailing window of this many seconds,
+# reported per direction in Kbps (bits), never mixed with byte counts.
+RATE_WINDOW_SECONDS = 5.0
+
+# Traffic samples are aggregated into 60-second buckets.
+SAMPLE_INTERVAL_SECONDS = 60.0
+
 # Maximum time a throttled packet may be held before being dropped.
 # Allows short TCP bursts to be paced smoothly instead of heavily retransmitting.
 MAX_SHAPING_DELAY_SECONDS = 1.5

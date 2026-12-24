@@ -41,11 +41,20 @@ Use `start.bat --no-elevate` (or `.venv\Scripts\python.exe -m app.launcher --no-
 ## Features
 
 * Device discovery via hotspot adapter ARP/neighbor table + passive DHCP hostname sniffing + reverse DNS; IP/MAC/display name; traffic-based online status.
-* Stable identity by MAC (IP changes on the same MAC keep the same quota record). **MAC randomization limitation:** phones that present a random MAC per connection/network appear as new devices with fresh quotas; disable MAC randomization for the hotspot SSID or use a static DHCP reservation for stable identity.
+* Stable identity by MAC (IP changes on the same MAC keep the same quota record). **MAC randomization limitation:** phones that present a random MAC per connection/network appear as new devices with fresh quotas; disable MAC randomization for the hotspot SSID or use a static DHCP reservation for stable identity. Phase 1 flags likely-randomized MACs and same-hostname duplicate identities (`randomized_mac`, `possible_duplicate`) as manual-review hints — devices are never auto-merged — and highlights newly discovered devices as unknown until named/marked known (highlight only, never auto-restricted).
 * Per-device daily quota, optional normal speed limit, post-quota action (reduce speed or block), reduced speed, temporary pause, per-device enforcement toggle, manual usage reset.
 * Automatic midnight reset using the local Windows timezone. Usage rows are keyed by local date in SQLite (`usage(device_id, period_date)`), historical days are preserved, and `meta.last_reset_date` makes resets idempotent across restarts.
+* Phase 1 monitoring foundation: per-direction real-time speeds (5 s average, Kbps), connection sessions with structured events (`discovered/connected/returned/disconnected/quota_exceeded/limit_applied/blocked/quota_renewed/...`, filterable via `/api/events`), 60-second per-device traffic samples retained 90 days then rolled into hourly aggregates (daily usage is permanent), monthly totals, automatic hotspot re-detection/handle recovery, and a versioned additive DB migration with pre-migration backup. See `docs/PHASE1.md` for what is verified vs pending (known-size transfer accuracy and real-traffic enforcement tests are still pending; enforcement verification is Phase 4).
 * Enforcement events, reset events, driver state, and config changes logged to SQLite and `logs/quotanet.log`.
 * Bilingual dashboard (Arabic/English) with a header language toggle; strings live in `locales/ar.json` / `locales/en.json`, served at `/locales/{lang}.json`, and the choice persists in the browser.
+
+## Tests
+
+```
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Stdlib `unittest` only (no extra dependencies, no admin/WinDivert needed): simulated tests with fake packets and temporary databases covering migration, accounting direction, gateway exclusion, block/limit paths, split rates, samples/rollup, sessions, and API logic. Simulated results are not real-network verification — see `docs/PHASE0_AUDIT.md` and `docs/PHASE1.md`.
 
 ## Minimal end-to-end verification
 

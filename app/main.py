@@ -66,11 +66,18 @@ class DeviceUpdate(BaseModel):
     post_quota_action: Literal["reduce", "block"] | None = None
     enforcement_enabled: bool | None = None
     restriction_paused: bool | None = None
+    is_known: bool | None = None
 
     @field_validator("custom_name")
     @classmethod
     def strip_name(cls, v: str | None) -> str | None:
         return v.strip() if v is not None else None
+
+
+class SettingsUpdate(BaseModel):
+    default_quota_bytes: int | None = Field(default=None, ge=0, le=10**13)
+    default_reduced_kbps: int | None = Field(default=None, ge=1, le=10**7)
+    sample_retention_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 def _device_view(device_id: int) -> dict[str, Any]:
@@ -150,8 +157,42 @@ def device_history(device_id: int, limit: int = 30) -> list[dict[str, Any]]:
 
 
 @app.get("/api/events")
-def events(limit: int = 100) -> list[dict[str, Any]]:
-    return db.get_events(max(1, min(limit, 500)))
+def events(
+    limit: int = 100,
+    device_id: int | None = None,
+    event_type: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> list[dict[str, Any]]:
+    return db.get_events(
+        max(1, min(limit, 500)),
+        device_id=device_id,
+        event_type=event_type,
+        since=since,
+        until=until,
+    )
+
+
+@app.get("/api/settings")
+def get_settings() -> dict[str, Any]:
+    values = db.get_settings()
+    return {
+        "default_quota_bytes": int(values.get("default_quota_bytes") or 0),
+        "default_reduced_kbps": int(values.get("default_reduced_kbps") or 0),
+        "sample_retention_days": int(values.get("sample_retention_days") or 90),
+    }
+
+
+@app.put("/api/settings")
+def update_settings(payload: SettingsUpdate) -> dict[str, Any]:
+    changes = {
+        key: str(value)
+        for key, value in payload.model_dump(exclude_unset=True).items()
+        if value is not None
+    }
+    if changes:
+        db.set_settings(changes)
+    return get_settings()
 
 
 @app.post("/api/elevate")
