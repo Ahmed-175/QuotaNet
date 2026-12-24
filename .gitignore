@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+*.egg-info/
+.eggs/
+
+# Virtual environment (recreate with: python -m venv .venv && .venv\Scripts\python.exe -m pip install -r requirements.txt)
+.venv/
+venv/
+env/
+
+# Runtime data: SQLite database, probe reports
+data/
+
+# Runtime logs
+logs/
+*.log
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Windows / macOS
+Thumbs.db
+desktop.ini
+.DS_Store

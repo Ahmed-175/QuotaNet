@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuotaNet — Hotspot Quota &amp; Speed Control</title>
+<style>
+:root{--bg:#0c1015;--panel:#141a22;--panel2:#1a222c;--line:#27313d;--text:#e7edf4;--muted:#8b9aab;--accent:#4da3ff;--ok:#33d399;--warn:#f5b942;--bad:#f4666a;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 20px 60px}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+h1{margin:0;font-size:22px;letter-spacing:-.3px;display:flex;align-items:center;gap:10px}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#4da3ff,#33d399);display:grid;place-items:center;font-weight:800;color:#081018;font-size:15px}
+.sub{color:var(--muted);font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--panel2);white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px #33d39988}
+.dot.warn{background:var(--warn)}
+.dot.bad{background:var(--bad)}
+.statusbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.banner{display:none;padding:12px 16px;border-radius:var(--radius);margin-bottom:16px;border:1px solid;font-size:13px}
+.banner.show{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.banner.error{background:#2a171a;border-color:#6d2c32;color:#ffd6d8}
+.banner.info{background:#132334;border-color:#274a6d;color:#cfe6ff}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer;font-weight:600;transition:.15s}
+.btn:hover{border-color:#3e556e;background:#222d3a}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#07121e}
+.btn.primary:hover{background:#6bb5ff}
+.btn.danger{color:#ffb4b6;border-color:#6d2c32}
+.btn.sm{padding:5px 9px;font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:15px 16px}
+.card .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+.card .value{font-size:25px;font-weight:700;margin-top:6px;letter-spacing:-.5px}
+.card .hint{color:var(--muted);font-size:11px;margin-top:2px}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin-bottom:16px}
+.section-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.section-head h2{margin:0;font-size:15px}
+.section-body{padding:16px 18px}
+.devices{display:grid;gap:12px;padding:14px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.dev{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:16px}
+.dev.exceeded{border-color:#7d3d40}
+.dev-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.dev-name{font-size:16px;font-weight:700;word-break:break-word}
+.dev-meta{color:var(--muted);font-size:11px;font-family:ui-monospace,Consolas,monospace;margin-top:3px}
+.dev-flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.badge{padding:3px 8px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid var(--line);background:#111820;color:var(--muted)}
+.badge.online{color:#a9ffdf;border-color:#1f6b52;background:#0f2a23}
+.badge.applied{color:#ffdca0;border-color:#755322;background:#2b2112}
+.badge.blocked{color:#ffb4b6;border-color:#7d3338;background:#2e1619}
+.badge.unavailable{color:#ffb4b6;border-color:#7d3338;background:#2e1619}
+.badge.ok{color:#a9ffdf;border-color:#1f6b52;background:#0f2a23}
+.progress{height:8px;background:#0c1118;border-radius:999px;overflow:hidden;margin:14px 0 8px;border:1px solid var(--line)}
+.progress > i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .3s}
+.progress.warn > i{background:var(--warn)}
+.progress.bad > i{background:var(--bad)}
+.usage-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:12px}
+.usage-grid div{background:#111820;border:1px solid var(--line);border-radius:8px;padding:7px 8px}
+.usage-grid span{display:block;color:var(--muted);font-size:10px;text-transform:uppercase}
+.usage-grid b{font-size:13px;font-weight:600}
+.rule-line{margin-top:12px;font-size:12px;color:#b8c7d8;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:13px}
+form.edit{display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+form.edit.open{display:block}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;color:var(--muted);font-size:11px;margin-bottom:4px}
+input,select{width:100%;background:#0d131b;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;outline:none}
+input:focus,select:focus{border-color:var(--accent)}
+.full{grid-column:1/-1}
+.form-actions{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}
+.empty{text-align:center;color:var(--muted);padding:32px 16px}
+.events{max-height:280px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:11px}
+.ev{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #202a35;color:#b6c5d5}
+.ev time{color:var(--muted);white-space:nowrap}
+.ev .cat{min-width:90px;color:var(--accent)}
+.note{color:var(--muted);font-size:12px;margin:8px 0 0}
+code{background:#0d131b;padding:2px 5px;border-radius:5px;border:1px solid var(--line);font-size:11px}
+footer{color:var(--muted);font-size:11px;margin-top:20px;text-align:center}
+@media(max-width:820px){.cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.cards{grid-template-columns:1fr}.fields{grid-template-columns:1fr}.wrap{padding:16px 12px 40px}.usage-grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1><span class="logo">Q</span> QuotaNet</h1>
+      <div class="sub">Windows Mobile Hotspot · per-device quota &amp; real speed control</div>
+    </div>
+    <div id="headPills" class="statusbar"></div>
+  </header>
+
+  <div id="banner" class="banner"></div>
+
+  <section class="cards" id="overview">
+    <div class="card"><div class="label">Connected / Known</div><div class="value" id="ovDevices">–</div><div class="hint" id="ovOnline">–</div></div>
+    <div class="card"><div class="label">Total Daily Traffic</div><div class="value" id="ovTraffic">–</div><div class="hint">Download + Upload, today</div></div>
+    <div class="card"><div class="label">Quota Exceeded</div><div class="value" id="ovExceeded">–</div><div class="hint">Restrictions auto-applied</div></div>
+    <div class="card"><div class="label">Hotspot Network</div><div class="value" id="ovNet">–</div><div class="hint" id="ovIface">–</div></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>Devices</h2>
+      <div class="sub" id="periodInfo">Local day period</div>
+    </div>
+    <div id="devices" class="devices"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>Enforcement &amp; System Log</h2><span class="sub">Recent events from SQLite</span></div>
+    <div class="section-body events" id="events"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>How enforcement works &amp; limitations</h2></div>
+    <div class="section-body">
+      <p class="note">Traffic is counted and shaped by <strong>WinDivert</strong> at the Windows Filtering Platform forwarding layer, restricted strictly to the Mobile Hotspot subnet (<code id="filterText">–</code>). The laptop's own traffic and other adapters are never throttled. Speed limits use token-bucket pacing on real forwarded packets (combined download + upload per device).</p>
+      <p class="note"><strong>MAC randomization:</strong> Phones may present a random MAC address per network or per connection. QuotaNet identifies devices primarily by MAC so a changing DHCP IP does not lose usage, but if a client deliberately randomizes its MAC you will see a new device entry with a fresh quota. Use a per-device custom name / MAC randomization setting on the phone (or assign a static DHCP lease) for stable identity.</p>
+      <p class="note"><strong>Honest status:</strong> "Applied" appears only while the WinDivert forwarding handle is open and the active rule is installed. If QuotaNet is not running elevated, restrictions are reported as <em>unavailable</em> rather than silently faked.</p>
+    </div>
+  </section>
+
+  <footer>QuotaNet MVP · local-only FastAPI server on 127.0.0.1 · SQLite persistence</footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtBytes = n => {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  const u = ['KiB','MiB','GiB','TiB'];
+  let i = -1, v = n;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return v.toFixed(v >= 100 ? 0 : 1) + ' ' + u[i];
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clock = iso => { if (!iso) return '–'; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}); };
+
+let devices = [], status = {}, openEditor = null;
+
+function statusPill(label, state) {
+  return `<span class="pill"><span class="dot ${state}"></span>${esc(label)}</span>`;
+}
+
+function renderStatus() {
+  const s = status;
+  const mon = s.monitoring_active ? statusPill('Monitoring active', 'ok') : statusPill('Monitoring inactive', 'bad');
+  const enf = s.enforcement_active ? statusPill('Quota enforcement active', 'ok') : statusPill('Enforcement unavailable', 'bad');
+  const admin = s.is_admin ? statusPill('Administrator', 'ok') : statusPill('No elevation', 'warn');
+  $('headPills').innerHTML = mon + enf + admin;
+
+  const banner = $('banner');
+  if (s.enforcement_active) {
+    banner.className = 'banner info show';
+    banner.innerHTML = `<div><strong>Real traffic control active.</strong> WinDivert is intercepting forwarded hotspot traffic on <code>${esc(s.hotspot?.cidr || '–')}</code>. Restrictions below reflect confirmed active rules.</div>`;
+  } else {
+    banner.className = 'banner error show';
+    banner.innerHTML = `<div><strong>Enforcement unavailable:</strong> ${esc(s.driver_message || 'Unknown reason')}. Traffic accounting and speed limits are NOT active.</div><button class="btn primary" onclick="elevate()">Restart as Administrator</button>`;
+  }
+
+  $('ovDevices').textContent = s.devices_total ?? '–';
+  $('ovOnline').textContent = `${s.devices_online ?? 0} active in last 90s`;
+  $('ovTraffic').textContent = fmtBytes(s.total_daily_bytes);
+  $('ovExceeded').textContent = s.devices_exceeded ?? '–';
+  $('ovNet').textContent = s.hotspot?.cidr || 'Not detected';
+  $('ovIface').textContent = s.hotspot ? `${s.hotspot.interface} · ${s.hotspot.gateway}` : 'Enable Windows Mobile Hotspot';
+  $('periodInfo').textContent = `Local period ${s.period_date || '–'} · resets at midnight (${s.last_reset_date || 'pending'})`;
+  $('filterText').textContent = s.hotspot?.filter || '–';
+}
+
+function badge(text, cls='') { return `<span class="badge ${cls}">${esc(text)}</span>`; }
+
+function renderDevice(d) {
+  const quota = Number(d.quota_bytes) || 0;
+  const used = Number(d.total_bytes) || 0;
+  const pct = quota > 0 ? Math.min(100, used / quota * 100) : 0;
+  const exceeded = quota > 0 && used >= quota;
+  const remaining = quota > 0 ? Math.max(0, quota - used) : null;
+  const pctCls = pct >= 100 ? 'bad' : (pct >= 80 ? 'warn' : '');
+
+  let statusBadge;
+  if (d.online) statusBadge = badge('Online', 'online');
+  else if (d.status === 'idle') statusBadge = badge('Idle', '');
+  else statusBadge = badge('Offline', '');
+
+  let restrictionBadge;
+  if (d.restriction_state === 'active') {
+    restrictionBadge = badge(d.desired_action === 'block' ? 'Applied · Blocked' : `Applied · ${d.effective_kbps} Kbps`, d.desired_action === 'block' ? 'blocked' : 'applied');
+  } else if (d.restriction_state === 'unavailable') {
+    restrictionBadge = badge('Unavailable · not enforced', 'unavailable');
+  } else {
+    restrictionBadge = badge(d.restriction_source === 'paused' ? 'Paused' : (d.restriction_source === 'disabled' ? 'Disabled' : 'No restriction'), '');
+  }
+
+  const editOpen = openEditor === d.id;
+  return `<article class="dev ${exceeded ? 'exceeded' : ''}" data-id="${d.id}">
+    <div class="dev-top">
+      <div><div class="dev-name">${esc(d.display_name)}</div>
+      <div class="dev-meta">${esc(d.ip)} · ${esc(d.mac || 'MAC unknown')}</div></div>
+      ${statusBadge}
+    </div>
+    <div class="dev-flags">${restrictionBadge}${exceeded ? badge('Quota exhausted', 'blocked') : ''}${badge(d.enforcement_enabled ? 'Enforcement on' : 'Enforcement off', d.enforcement_enabled ? 'ok' : '')}</div>
+    <div class="progress ${pctCls}"><i style="width:${pct.toFixed(1)}%"></i></div>
+    <div class="usage-grid">
+      <div><span>Download</span><b>${fmtBytes(d.down_bytes)}</b></div>
+      <div><span>Upload</span><b>${fmtBytes(d.up_bytes)}</b></div>
+      <div><span>Total / Quota</span><b>${fmtBytes(used)} / ${quota ? fmtBytes(quota) : '∞'}</b></div>
+      <div><span>Remaining</span><b>${remaining === null ? '∞' : fmtBytes(remaining)}</b></div>
+    </div>
+    <div class="rule-line"><span>${esc(d.restriction_reason)}</span><span>Observed: ${d.observed_kbps || 0} Kbps${d.last_enforcement_at ? ' · last enforced ' + clock(d.last_enforcement_at) : ''}</span></div>
+    <div class="actions">
+      <button class="btn sm" onclick="toggleEdit(${d.id})">Edit quota &amp; speed</button>
+      <button class="btn sm" onclick="togglePause(${d.id}, ${!d.restriction_paused})">${d.restriction_paused ? 'Resume restriction' : 'Pause restriction'}</button>
+      <button class="btn sm" onclick="toggleEnforcement(${d.id}, ${!d.enforcement_enabled})">${d.enforcement_enabled ? 'Disable enforcement' : 'Enable enforcement'}</button>
+      <button class="btn sm danger" onclick="resetUsage(${d.id})">Reset usage</button>
+    </div>
+    <form class="edit ${editOpen ? 'open' : ''}" onsubmit="saveDevice(event, ${d.id})">
+      <div class="fields">
+        <div class="full"><label>Custom name</label><input name="custom_name" maxlength="64" placeholder="e.g. My Phone" value="${esc(d.custom_name || '')}"></div>
+        <div><label>Daily quota (0 = unlimited)</label><div style="display:flex;gap:6px"><input name="quota_value" type="number" min="0" step="any" value="${quota ? (quota / 1048576).toFixed(0) : 0}"><select name="quota_unit" style="width:82px"><option value="1048576" ${quota && quota < 1073741824 ? 'selected' : ''}>MB</option><option value="1073741824" ${quota >= 1073741824 || !quota ? 'selected' : ''}>GB</option></select></div></div>
+        <div><label>Normal speed limit (0 = unlimited)</label><div style="display:flex;gap:6px"><input name="normal_value" type="number" min="0" step="any" value="${d.normal_limit_kbps >= 1024 ? (d.normal_limit_kbps / 1024).toFixed(0) : d.normal_limit_kbps}"><select name="normal_unit" style="width:82px"><option value="kbps" ${d.normal_limit_kbps < 1024 ? 'selected' : ''}>Kbps</option><option value="mbps" ${d.normal_limit_kbps >= 1024 ? 'selected' : ''}>Mbps</option></select></div></div>
+        <div><label>After quota exhaustion</label><select name="post_quota_action"><option value="reduce" ${d.post_quota_action === 'reduce' ? 'selected' : ''}>Reduce speed</option><option value="block" ${d.post_quota_action === 'block' ? 'selected' : ''}>Block internet access</option></select></div>
+        <div><label>Speed after quota (Kbps)</label><input name="reduced_kbps" type="number" min="1" step="1" value="${d.reduced_kbps}"></div>
+      </div>
+      <div class="form-actions"><button type="button" class="btn" onclick="toggleEdit(null)">Cancel</button><button type="submit" class="btn primary">Save settings</button></div>
+    </form>
+  </article>`;
+}
+
+function renderDevices() {
+  const box = $('devices');
+  if (!devices.length) {
+    box.innerHTML = `<div class="empty">No devices discovered yet. Connect a phone to Windows Mobile Hotspot; devices appear here as soon as they receive a DHCP lease or send traffic.</div>`;
+    return;
+  }
+  box.innerHTML = devices.map(renderDevice).join('');
+}
+
+function renderEvents(list) {
+  if (!list.length) { $('events').innerHTML = '<div class="empty">No events yet</div>'; return; }
+  $('events').innerHTML = list.map(e => `<div class="ev"><time>${esc(clock(e.ts))}</time><span class="cat">${esc(e.category)}</span><span>${esc(e.message)}</span></div>`).join('');
+}
+
+async function api(path, opts={}) {
+  const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || 'Request failed');
+  return data;
+}
+
+function patch(id, body) {
+  return api(`/api/devices/${id}`, {method:'PATCH', body:JSON.stringify(body)}).then(refresh);
+}
+function toggleEdit(id) { openEditor = (openEditor === id ? null : id); renderDevices(); }
+function togglePause(id, paused) { patch(id, {restriction_paused: paused}); }
+function toggleEnforcement(id, enabled) { patch(id, {enforcement_enabled: enabled}); }
+function resetUsage(id) { api(`/api/devices/${id}/reset`, {method:'POST'}).then(refresh); }
+function elevate() { api('/api/elevate', {method:'POST'}).then(r => alert(r.message)).catch(e => alert(e.message)); }
+
+function saveDevice(ev, id) {
+  ev.preventDefault();
+  const f = ev.target;
+  const q = Number(f.quota_value.value) * Number(f.quota_unit.value);
+  const n = Number(f.normal_value.value);
+  const normal = Math.round(n * (f.normal_unit.value === 'mbps' ? 1024 : 1));
+  patch(id, {
+    custom_name: f.custom_name.value || null,
+    quota_bytes: Math.round(q),
+    normal_limit_kbps: normal,
+    post_quota_action: f.post_quota_action.value,
+    reduced_kbps: Math.max(1, Math.round(Number(f.reduced_kbps.value)))
+  }).then(() => { openEditor = null; renderDevices(); });
+}
+
+async function refresh() {
+  try {
+    const [s, d, e] = await Promise.all([api('/api/status'), api('/api/devices'), api('/api/events?limit=60')]);
+    status = s; devices = d;
+    renderStatus();
+    if (openEditor === null) renderDevices();
+    renderEvents(e);
+  } catch (err) {
+    $('banner').className = 'banner error show';
+    $('banner').textContent = 'Backend unreachable: ' + err.message;
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
