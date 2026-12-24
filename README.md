@@ -30,13 +30,13 @@ ip and ((ip.SrcAddr >= 192.168.137.1 and ip.SrcAddr <= 192.168.137.254)
 ```
 start.bat
 ```
-or
+or from PowerShell:
 ```
-.venv\Scripts\python.exe -m app.main --request-elevation
+cmd.exe /k start.bat
 ```
-Open `http://127.0.0.1:8787`. The server binds to loopback only, so hotspot clients cannot reach the dashboard.
+`start.bat` launches `app.launcher`, which logs lifecycle details to `logs/quotanet.log`, requests UAC elevation once when needed (preserving arguments and project directory), prevents duplicate instances, and keeps the console open on UAC cancellation or any startup/WinDivert error so full tracebacks remain visible. Open `http://127.0.0.1:8787`. The server binds to loopback only, so hotspot clients cannot reach the dashboard.
 
-Use `--no-elevate` to start without UAC (dashboard works, monitoring/enforcement reported unavailable).
+Use `start.bat --no-elevate` (or `.venv\Scripts\python.exe -m app.launcher --no-elevate`) to start without UAC (dashboard works, monitoring/enforcement reported unavailable).
 
 ## Features
 

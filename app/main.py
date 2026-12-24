@@ -1,69 +1,52 @@
-"""QuotaNet FastAPI backend (loopback-only) and elevated launcher."""
+"""QuotaNet FastAPI backend (loopback-only).
+
+Launching via ``python -m app.main`` delegates to ``app.launcher`` so UAC
+elevation, console visibility, and single-instance handling are identical to
+``start.bat``.
+"""
 
 from __future__ import annotations
 
-import argparse
-import ctypes
 import logging
-import os
-import sys
-import threading
 from contextlib import asynccontextmanager
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .config import HOST, INDEX_PATH, LOG_PATH, PORT, ensure_dirs, is_admin
+from .config import HOST, INDEX_PATH, PORT, is_admin
 from .db import Database
 from .engine import QuotaEngine
+from .launcher import ElevationCancelled, elevate
+from .logging_setup import configure_logging
 
 ROOT = Path(__file__).resolve().parent.parent
 
-
-def _configure_logging() -> None:
-    ensure_dirs()
-    formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    file_handler = RotatingFileHandler(LOG_PATH, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    file_handler.setFormatter(formatter)
-    console = logging.StreamHandler()
-    console.setFormatter(formatter)
-    root = logging.getLogger()
-    root.setLevel(logging.INFO)
-    root.handlers.clear()
-    root.addHandler(file_handler)
-    root.addHandler(console)
-
-
-def self_elevate(extra_args: list[str] | None = None) -> bool:
-    """Request UAC elevation explicitly; returns True if launched."""
-    args = [f'"{arg}"' for arg in [str(ROOT / "app" / "main.py"), *(extra_args or [])]]
-    params = " ".join(args)
-    try:
-        rc = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", sys.executable, params, str(ROOT), 1
-        )
-        return int(rc) > 32
-    except Exception as exc:
-        logging.getLogger("quotanet").error("Elevation failed: %s", exc)
-        return False
-
-
-_configure_logging()
+configure_logging()
 logger = logging.getLogger("quotanet")
 
 db = Database()
 engine = QuotaEngine(db)
+_uvicorn_server: Any = None
+_listen_address: str = f"{HOST}:{PORT}"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    logger.info("Initializing WinDivert traffic engine")
     engine.start()
-    logger.info("QuotaNet started on %s:%s (admin=%s)", HOST, PORT, is_admin())
-    logger.info("Driver state: %s — %s", engine.driver_state, engine.driver_message)
+    logger.info("WinDivert initialization result: state=%s message=%s", engine.driver_state, engine.driver_message)
+    if engine.driver_state == "active":
+        print(f"[QuotaNet] WinDivert ACTIVE: {engine.driver_message}", flush=True)
+    else:
+        print(
+            f"[QuotaNet] WinDivert initialization FAILED [{engine.driver_state}]: "
+            f"{engine.driver_message}",
+            flush=True,
+        )
+    logger.info("QuotaNet started on %s (admin=%s)", _listen_address, is_admin())
     try:
         yield
     finally:
@@ -162,14 +145,34 @@ def events(limit: int = 100) -> list[dict[str, Any]]:
 
 
 @app.post("/api/elevate")
-def elevate() -> dict[str, Any]:
+def api_elevate() -> dict[str, Any]:
     if is_admin():
         return {"elevating": False, "message": "Already running as Administrator"}
-    launched = self_elevate(["--request-elevation"])
-    if launched:
-        threading.Timer(2.0, lambda: os._exit(0)).start()
-        return {"elevating": True, "message": "Approve the UAC prompt to restart QuotaNet with enforcement active."}
-    return {"elevating": False, "message": "UAC elevation was declined or failed."}
+    try:
+        elevate(["--host", HOST, "--port", str(PORT)], wait=False)
+    except ElevationCancelled:
+        return {"elevating": False, "message": "UAC elevation was cancelled by the user."}
+    except Exception as exc:
+        logger.exception("UAC elevation request failed")
+        return {"elevating": False, "message": f"UAC elevation failed: {exc}"}
+    logger.info("UAC elevation requested from dashboard; elevated launcher will replace this instance")
+    return {
+        "elevating": True,
+        "message": "Approve the UAC prompt. The elevated server will take over automatically.",
+    }
+
+
+@app.post("/api/shutdown", include_in_schema=False)
+def api_shutdown(request: Request) -> dict[str, Any]:
+    """Allow the elevated replacement instance to stop a non-elevated server."""
+    client = request.client.host if request.client else ""
+    if client not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="Local requests only")
+    if _uvicorn_server is None:
+        raise HTTPException(status_code=503, detail="No managed server instance")
+    logger.info("Shutdown requested from loopback client %s", client)
+    _uvicorn_server.should_exit = True
+    return {"shutting_down": True}
 
 
 @app.post("/api/restart-engine")
@@ -180,30 +183,9 @@ def restart_engine() -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="QuotaNet local server")
-    parser.add_argument("--host", default=HOST)
-    parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--no-elevate", action="store_true", help="Run without requesting Administrator privileges")
-    parser.add_argument("--request-elevation", action="store_true", help="Internal flag used by UAC relaunch")
-    args = parser.parse_args()
+    from .launcher import main as launcher_main
 
-    if args.request_elevation and not is_admin():
-        print("Administrator privileges are required for WinDivert traffic control.")
-        print("Requesting UAC elevation ...")
-        if self_elevate(["--request-elevation"]):
-            return
-        print("UAC declined. Starting in monitoring-unavailable mode.")
-
-    if not args.no_elevate and not args.request_elevation and not is_admin():
-        print("QuotaNet requires Administrator privileges for real per-device traffic control.")
-        print("Requesting UAC elevation (only the signed WinDivert driver is loaded on demand) ...")
-        if self_elevate(["--request-elevation"]):
-            return
-        print("UAC declined. Starting with enforcement unavailable; use the dashboard to retry.")
-
-    import uvicorn
-
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    raise SystemExit(launcher_main())
 
 
 if __name__ == "__main__":

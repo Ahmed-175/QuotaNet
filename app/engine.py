@@ -179,7 +179,9 @@ class QuotaEngine:
                 return
 
             try:
-                self.divert = Divert(self.net.filter_expression, layer=Layer.NETWORK_FORWARD)
+                handle = Divert(self.net.filter_expression, layer=Layer.NETWORK_FORWARD)
+                handle.open()
+                self.divert = handle
                 self._set_driver_state("active", "WinDivert NETWORK_FORWARD handle active on hotspot subnet")
             except Exception as exc:
                 self._set_driver_state(
