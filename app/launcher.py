@@ -271,6 +271,14 @@ def run_server(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Dump the Python stack on a native crash instead of dying silently with
+    # only an exit code (e.g. 0xC0000005) in the parent's log.
+    try:
+        import faulthandler
+
+        faulthandler.enable()
+    except Exception:
+        pass
     raw_args = list(sys.argv[1:] if argv is None else argv)
     args = parse_args(raw_args)
     os.chdir(BASE_DIR)

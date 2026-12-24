@@ -42,6 +42,34 @@ except ImportError:  # pragma: no cover - dependency checked at startup
 
 logger = logging.getLogger("quotanet.engine")
 
+# WINDIVERT_SHUTDOWN_RECV: wake a thread blocked in a synchronous recv without
+# closing the handle, so queued packets can still be sent during shutdown.
+_WIN_DIVERT_SHUTDOWN_RECV = 0x01
+
+
+def _shutdown_recv(handle: Any) -> None:
+    """Interrupt a blocking ``Divert.recv()`` on ``handle`` from another thread.
+
+    No-op for handles without a native WinDivert handle. Never call the timed
+    (overlapped) receive APIs instead: pydivert's timeout path cancels the
+    overlapped operation with CancelIoEx and immediately discards the
+    OVERLAPPED struct and shared receive buffer while the kernel may still
+    write to them. That use-after-free corrupts the Python heap and crashes
+    the process with 0xC0000005 seconds later, so this engine only ever uses
+    blocking synchronous receives.
+    """
+    if handle is None:
+        return
+    try:
+        impl = getattr(handle, "_impl", handle)
+        native = getattr(impl, "_handle", None)
+        if native:
+            from pydivert import windivert_dll
+
+            windivert_dll.WinDivertShutdown(native, _WIN_DIVERT_SHUTDOWN_RECV)
+    except Exception as exc:
+        logger.debug("WinDivert recv shutdown failed: %s", exc)
+
 
 @dataclass(frozen=True)
 class DeviceRule:
@@ -114,6 +142,11 @@ class QuotaEngine:
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._lock = threading.RLock()
+        # Serializes every WinDivertSend on the shared handle (inline reinjects
+        # from the packet thread, delayed releases from the shaper thread, and
+        # the final flush in stop()).
+        self._send_lock = threading.Lock()
+        self._dhcp_handle: Any = None
 
         self.driver_state = "stopped"
         self.driver_message = "Engine not started"
@@ -192,6 +225,7 @@ class QuotaEngine:
                 return
 
             self._spawn("packet-worker", self._packet_loop)
+            self._spawn("shaper", self._shaper_loop)
             self._spawn("dhcp-names", self._dhcp_loop)
 
     def _spawn(self, name: str, target: Any) -> None:
@@ -212,23 +246,35 @@ class QuotaEngine:
 
     def stop(self) -> None:
         self._stop.set()
+        # Wake threads blocked in synchronous recv (send stays usable for the
+        # final flush below), then wait for them to actually exit before
+        # touching the handles so no thread can send/recv on a closed handle.
+        _shutdown_recv(self.divert)
+        _shutdown_recv(self._dhcp_handle)
         for thread in self._threads:
-            thread.join(timeout=2.0)
+            thread.join(timeout=5.0)
         self._threads.clear()
-        self.flush_usage()
+        self._dhcp_handle = None
         divert = self.divert
         self.divert = None
         if divert is not None:
             try:
                 with self._lock:
-                    for ip, bucket in self.buckets.items():
-                        for client_ip, size, direction in bucket.flush(divert, time.perf_counter() + 2.0):
+                    for ip, bucket in list(self.buckets.items()):
+                        with self._send_lock:
+                            delivered = bucket.flush(divert, time.perf_counter() + 2.0)
+                        for client_ip, size, direction in delivered:
                             target = self._ip_to_device.get(client_ip)
                             if target is not None:
                                 self._account(target, direction, size, time.perf_counter())
-                divert.close()
+            except Exception as exc:
+                logger.warning("Error flushing queued packets on shutdown: %s", exc)
+            try:
+                if divert.is_open:
+                    divert.close()
             except Exception as exc:
                 logger.warning("Error closing WinDivert handle: %s", exc)
+        self.flush_usage()
         self.monitoring_active = False
         self.enforcement_active = False
         if self.driver_state == "active":
@@ -276,15 +322,33 @@ class QuotaEngine:
             new_rules[ip] = rule
             self._log_rule_change(dev, rule)
 
-            # Keep or recreate the pacing bucket when the rate changes.
+            # Keep the pacing bucket (and its queued packets) when the rate
+            # changes; only drain-and-drop it when limiting no longer applies.
             bucket = self.buckets.get(ip)
             if rule.action == "limit":
-                if bucket is None or abs(bucket.rate_bps - rule.rate_bps) > 0.5:
+                if bucket is None:
                     self.buckets[ip] = TokenBucket(rule.rate_bps)
-            else:
+                elif abs(bucket.rate_bps - rule.rate_bps) > 0.5:
+                    bucket.rate_bps = rule.rate_bps
+            elif bucket is not None:
                 self.buckets.pop(ip, None)
+                self._drain_bucket_locked(bucket)
 
         self.rules = new_rules
+
+    def _drain_bucket_locked(self, bucket: TokenBucket) -> None:
+        """Send all queued packets of a discarded bucket immediately.
+
+        Caller must hold ``self._lock`` (lock order: _lock -> _send_lock).
+        """
+        if not bucket.queue or self.divert is None:
+            return
+        with self._send_lock:
+            delivered = bucket.flush(self.divert, float("inf"))
+        for client_ip, size, direction in delivered:
+            target = self._ip_to_device.get(client_ip)
+            if target is not None:
+                self._account(target, direction, size, time.perf_counter())
 
     def _log_rule_change(self, dev: dict[str, Any], rule: DeviceRule) -> None:
         signature = f"{rule.action}|{rule.rate_bps}|{rule.source}"
@@ -317,39 +381,48 @@ class QuotaEngine:
     # ------------------------------------------------------------------
     def _packet_loop(self) -> None:
         assert self.divert is not None
-        last_flush = time.perf_counter()
-        while not self._stop.is_set():
-            now = time.perf_counter()
-            self._flush_ready(now)
-            try:
-                packets = self.divert.recv_batch(count=24, timeout=0.02)
-            except TimeoutError:
-                packets = []
-            except Exception as exc:
-                self.stats["send_errors"] += 1
-                self._set_driver_state("unavailable_driver_error", f"WinDivert receive failed: {exc}")
-                logger.exception("WinDivert receive loop failed")
-                break
-
-            now = time.perf_counter()
-            self._flush_ready(now)
-            for packet in packets:
-                if self._stop.is_set():
+        divert = self.divert
+        try:
+            while not self._stop.is_set():
+                try:
+                    # Blocking synchronous recv only. Timed receives
+                    # (timeout=/recv_batch) take pydivert's overlapped path,
+                    # which cancels the pending I/O and discards the
+                    # OVERLAPPED struct/shared buffer while the kernel may
+                    # still write to them -- a use-after-free that crashes
+                    # the interpreter (0xC0000005) under live traffic.
+                    # stop() wakes this thread via _shutdown_recv().
+                    packet = divert.recv()
+                except Exception as exc:
+                    if self._stop.is_set():
+                        break
+                    self.stats["send_errors"] += 1
+                    self._set_driver_state("unavailable_driver_error", f"WinDivert receive failed: {exc}")
+                    logger.exception("WinDivert receive loop failed")
                     break
-                self._handle_packet(packet, now)
-                now = time.perf_counter()
+                self._handle_packet(packet, time.perf_counter())
+        finally:
+            self.flush_usage()
+
+    def _shaper_loop(self) -> None:
+        """Release delayed packets and persist usage while the packet thread
+        is blocked in recv(), so pacing does not depend on new traffic."""
+        last_flush = time.perf_counter()
+        while not self._stop.wait(0.005):
+            self._flush_ready(time.perf_counter())
+            now = time.perf_counter()
             if now - last_flush >= 0.4:
                 self.flush_usage()
                 last_flush = now
 
-        self.flush_usage()
-
     def _flush_ready(self, now: float) -> None:
-        if not self.buckets or not self.divert:
+        divert = self.divert
+        if not self.buckets or divert is None:
             return
         with self._lock:
             for ip, bucket in list(self.buckets.items()):
-                delivered = bucket.flush(self.divert, now)
+                with self._send_lock:
+                    delivered = bucket.flush(divert, now)
                 if delivered:
                     self.stats["packets_shaped"] += len(delivered)
                     did = self._ip_to_device.get(ip)
@@ -399,13 +472,18 @@ class QuotaEngine:
             return  # Drop: no traffic delivered to/from Internet.
 
         if bucket is not None:
-            accepted = bucket.schedule(packet, meta, now)
+            # Schedule under the same lock the shaper thread flushes with and
+            # refresh_rules() replaces buckets under, so a packet can never be
+            # queued into a bucket that is concurrently flushed/discarded.
+            with self._lock:
+                accepted = bucket.schedule(packet, meta, now)
+                queued = bool(bucket.queue)
             if not accepted:
                 with self._lock:
                     self.stats["packets_dropped"] += 1
                     self._last_shaped[did] = now_iso()
                 return
-            if bucket.queue:
+            if queued:
                 with self._lock:
                     self.stats["packets_shaped"] += 1
                     self._last_shaped[did] = now_iso()
@@ -415,10 +493,12 @@ class QuotaEngine:
         self._account(did, direction, size, now)
 
     def _reinject(self, packet: Any) -> None:
-        if self.divert is None:
+        divert = self.divert
+        if divert is None:
             return
         try:
-            self.divert.send(packet, recalculate_checksum=False)
+            with self._send_lock:
+                divert.send(packet, recalculate_checksum=False)
         except Exception as exc:
             self.stats["send_errors"] += 1
             logger.warning("Packet re-injection failed: %s", exc)
@@ -500,18 +580,27 @@ class QuotaEngine:
         except Exception as exc:
             logger.debug("DHCP hostname sniff unavailable: %s", exc)
             return
-        with handle:
-            while not self._stop.is_set():
-                try:
-                    packet = handle.recv(timeout=1.0)
-                except TimeoutError:
-                    continue
-                except Exception:
-                    break
-                try:
-                    self._parse_dhcp_hostname(bytes(packet.raw))
-                except Exception:
-                    continue
+        self._dhcp_handle = handle
+        if self._stop.is_set():
+            # stop() raced with this thread before it could be woken.
+            _shutdown_recv(handle)
+        try:
+            with handle:
+                while not self._stop.is_set():
+                    try:
+                        # Blocking synchronous recv only (see _packet_loop):
+                        # timed receives cancel overlapped I/O unsafely.
+                        # stop() wakes this thread via _shutdown_recv().
+                        packet = handle.recv()
+                    except Exception:
+                        break
+                    try:
+                        self._parse_dhcp_hostname(bytes(packet.raw))
+                    except Exception:
+                        continue
+        finally:
+            if self._dhcp_handle is handle:
+                self._dhcp_handle = None
 
     def _parse_dhcp_hostname(self, raw: bytes) -> None:
         # IPv4/UDP/BOOTP: UDP header 8 bytes + BOOTP fixed 236 bytes

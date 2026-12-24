@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -24,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.config import MAX_SHAPING_DELAY_SECONDS, ensure_dirs, is_admin
+from app.engine import _shutdown_recv
 from app.hotspot import detect_hotspot, list_neighbors
 
 try:
@@ -116,6 +119,22 @@ def run_probe(client_ip: str, seconds_per_phase: float = 6.0) -> dict:
     bucket: TokenBucket | None = None
     with Divert(net.filter_expression, layer=Layer.NETWORK_FORWARD) as divert:
         print("WinDivert NETWORK_FORWARD handle OPEN (real forwarding interception active).")
+        # Blocking recv on its own thread only: timed receives take pydivert's
+        # overlapped path, which cancels pending I/O and discards the
+        # OVERLAPPED struct/shared buffer while the kernel may still write to
+        # them (use-after-free -> interpreter crash 0xC0000005). The probe
+        # loop below instead waits on a plain Python queue.
+        packet_queue: queue.Queue = queue.Queue()
+
+        def _receiver() -> None:
+            while True:
+                try:
+                    packet_queue.put(divert.recv())
+                except Exception:
+                    return
+
+        recv_thread = threading.Thread(target=_receiver, name="e2e-probe-recv", daemon=True)
+        recv_thread.start()
         for phase_name, rate in phases:
             bucket = TokenBucket(rate) if rate else None
             start = time.perf_counter()
@@ -128,36 +147,33 @@ def run_probe(client_ip: str, seconds_per_phase: float = 6.0) -> dict:
                 if bucket:
                     sent_packets += bucket.flush(divert, now)
                 try:
-                    packets = divert.recv_batch(count=16, timeout=0.05)
-                except TimeoutError:
-                    packets = []
+                    packet = packet_queue.get(timeout=0.05)
+                except queue.Empty:
+                    continue
                 now = time.perf_counter()
-                if bucket:
-                    sent_packets += bucket.flush(divert, now)
 
-                for packet in packets:
-                    src, dst = packet.src_addr or "", packet.dst_addr or ""
-                    size = len(packet.raw)
-                    is_up = src == client_ip
-                    is_down = dst == client_ip
-                    if not (is_up or is_down):
-                        divert.send(packet, recalculate_checksum=False)
+                src, dst = packet.src_addr or "", packet.dst_addr or ""
+                size = len(packet.raw)
+                is_up = src == client_ip
+                is_down = dst == client_ip
+                if not (is_up or is_down):
+                    divert.send(packet, recalculate_checksum=False)
+                    continue
+                directions[str(packet.direction)] = directions.get(str(packet.direction), 0) + 1
+                if bucket:
+                    accepted, _ = bucket.schedule(packet, size, now)
+                    if not accepted:
+                        dropped_bytes += size
                         continue
-                    directions[str(packet.direction)] = directions.get(str(packet.direction), 0) + 1
-                    if bucket:
-                        accepted, _ = bucket.schedule(packet, size, now)
-                        if not accepted:
-                            dropped_bytes += size
-                            continue
-                        if bucket.queue:
-                            delayed_packets += 1
-                    else:
-                        divert.send(packet, recalculate_checksum=False)
-                    passed_bytes += size
-                    if is_up:
-                        up_bytes += size
-                    if is_down:
-                        down_bytes += size
+                    if bucket.queue:
+                        delayed_packets += 1
+                else:
+                    divert.send(packet, recalculate_checksum=False)
+                passed_bytes += size
+                if is_up:
+                    up_bytes += size
+                if is_down:
+                    down_bytes += size
 
             elapsed = max(0.001, time.perf_counter() - start)
             phase = {
@@ -181,7 +197,19 @@ def run_probe(client_ip: str, seconds_per_phase: float = 6.0) -> dict:
                 f"total={phase['total_kbps']} kbps delayed={delayed_packets} dropped={dropped_bytes} B "
                 f"directions={directions}"
             )
-        # Flush any residual queued packets before closing.
+        # Stop the receiver thread, reinject anything it already captured,
+        # then flush any residual queued packets before closing the handle.
+        _shutdown_recv(divert)
+        recv_thread.join(timeout=5.0)
+        while True:
+            try:
+                leftover = packet_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                divert.send(leftover, recalculate_checksum=False)
+            except Exception:
+                pass
         if bucket:
             bucket.flush(divert, time.perf_counter() + 1.0)
     print("WinDivert handle CLOSED (original state restored).")
