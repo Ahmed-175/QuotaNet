@@ -1,0 +1,111 @@
+{
+  "app": {
+    "name": "QuotaNet",
+    "tagline": "Windows Mobile Hotspot · per-device quota & real speed control",
+    "title": "QuotaNet — Hotspot Quota & Speed Control"
+  },
+  "status": {
+    "monitoring_active": "Monitoring active",
+    "monitoring_inactive": "Monitoring inactive",
+    "enforcement_active": "Quota enforcement active",
+    "enforcement_unavailable": "Enforcement unavailable",
+    "admin": "Administrator",
+    "no_admin": "No elevation"
+  },
+  "banner": {
+    "active_title": "Real traffic control active.",
+    "active_body": "WinDivert is intercepting forwarded hotspot traffic on",
+    "unavailable_title": "Enforcement unavailable:",
+    "unavailable_body": ". Traffic accounting and speed limits are NOT active.",
+    "unknown_reason": "Unknown reason",
+    "restart_admin": "Restart as Administrator",
+    "backend_unreachable": "Backend unreachable:"
+  },
+  "overview": {
+    "devices": "Connected / Known",
+    "online_hint": "{n} active in last 90s",
+    "traffic": "Total Daily Traffic",
+    "traffic_hint": "Download + Upload, today",
+    "exceeded": "Quota Exceeded",
+    "exceeded_hint": "Restrictions auto-applied",
+    "network": "Hotspot Network",
+    "not_detected": "Not detected",
+    "enable_hotspot": "Enable Windows Mobile Hotspot"
+  },
+  "period": "Local period {date} · resets at midnight ({last})",
+  "period_pending": "pending",
+  "devices": {
+    "title": "Devices",
+    "empty": "No devices discovered yet. Connect a phone to Windows Mobile Hotspot; devices appear here as soon as they connect or send traffic."
+  },
+  "device": {
+    "online": "Online",
+    "idle": "Idle",
+    "offline": "Offline",
+    "applied_blocked": "Applied · Blocked",
+    "applied_limit": "Applied · {kbps} Kbps",
+    "unavailable": "Unavailable · not enforced",
+    "paused": "Paused",
+    "disabled": "Disabled",
+    "no_restriction": "No restriction",
+    "exhausted": "Quota exhausted",
+    "enforcement_on": "Enforcement on",
+    "enforcement_off": "Enforcement off",
+    "mac_unknown": "MAC unknown",
+    "name_fallback": "Device {n}"
+  },
+  "usage": {
+    "down": "Download",
+    "up": "Upload",
+    "total": "Total / Quota",
+    "remaining": "Remaining",
+    "current_speed": "Observed:",
+    "last_applied": "last enforced"
+  },
+  "reason": {
+    "unlimited": "Unlimited (no active speed cap)",
+    "disabled": "Quota enforcement disabled",
+    "paused": "Restriction temporarily paused",
+    "blocked": "Daily quota exhausted — blocked",
+    "exhausted": "Quota exhausted",
+    "normal": "Normal limit"
+  },
+  "actions": {
+    "edit": "Edit quota & speed",
+    "pause": "Pause restriction",
+    "resume": "Resume restriction",
+    "disable_enf": "Disable enforcement",
+    "enable_enf": "Enable enforcement",
+    "reset": "Reset usage"
+  },
+  "form": {
+    "name": "Custom name",
+    "name_ph": "e.g. My Phone",
+    "quota": "Daily quota (0 = unlimited)",
+    "normal_limit": "Normal speed limit (0 = unlimited)",
+    "after": "After quota exhaustion",
+    "reduce": "Reduce speed",
+    "block": "Block internet access",
+    "reduced_speed": "Speed after quota (Kbps)",
+    "cancel": "Cancel",
+    "save": "Save settings"
+  },
+  "events": {
+    "title": "Enforcement & System Log",
+    "sub": "Recent events",
+    "empty": "No events yet"
+  },
+  "how": {
+    "title": "How enforcement works",
+    "p1_start": "Traffic is counted and shaped by",
+    "p1_end": "at the Windows Filtering Platform forwarding layer, restricted strictly to the Mobile Hotspot subnet. The laptop's own traffic and other adapters are never throttled. Speed limits pace real forwarded packets (combined download + upload per device).",
+    "p2_title": "MAC randomization:",
+    "p2": "Phones may present a random MAC address per network or connection, appearing as a new device with a fresh quota. Disable MAC randomization for this hotspot SSID on the phone, or use a static DHCP lease, for a stable identity.",
+    "p3_title": "Honest status:",
+    "p3": "\"Applied\" appears only while the WinDivert forwarding handle is open and the active rule is installed. If QuotaNet is not running elevated, restrictions are reported as unavailable rather than silently faked."
+  },
+  "misc": {
+    "request_failed": "Request failed"
+  },
+  "footer": "QuotaNet · local-only server · data stays on this device"
+}

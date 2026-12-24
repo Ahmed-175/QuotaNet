@@ -45,6 +45,7 @@ Use `start.bat --no-elevate` (or `.venv\Scripts\python.exe -m app.launcher --no-
 * Per-device daily quota, optional normal speed limit, post-quota action (reduce speed or block), reduced speed, temporary pause, per-device enforcement toggle, manual usage reset.
 * Automatic midnight reset using the local Windows timezone. Usage rows are keyed by local date in SQLite (`usage(device_id, period_date)`), historical days are preserved, and `meta.last_reset_date` makes resets idempotent across restarts.
 * Enforcement events, reset events, driver state, and config changes logged to SQLite and `logs/quotanet.log`.
+* Bilingual dashboard (Arabic/English) with a header language toggle; strings live in `locales/ar.json` / `locales/en.json`, served at `/locales/{lang}.json`, and the choice persists in the browser.
 
 ## Minimal end-to-end verification
 

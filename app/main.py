@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .config import HOST, INDEX_PATH, PORT, is_admin
+from .config import HOST, INDEX_PATH, LOCALES_DIR, PORT, is_admin
 from .db import Database
 from .engine import QuotaEngine
 from .launcher import ElevationCancelled, elevate
@@ -83,6 +83,16 @@ def _device_view(device_id: int) -> dict[str, Any]:
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
     return FileResponse(INDEX_PATH, media_type="text/html")
+
+
+@app.get("/locales/{lang}.json", include_in_schema=False)
+def locale_file(lang: str) -> FileResponse:
+    if lang not in ("ar", "en"):
+        raise HTTPException(status_code=404, detail="Unknown language")
+    path = LOCALES_DIR / f"{lang}.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Locale file not found")
+    return FileResponse(path, media_type="application/json")
 
 
 @app.get("/api/status")
